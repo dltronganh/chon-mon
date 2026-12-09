@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const MENU = window.MENU, CFG = window.CONFIG || {};
-  const KEY = "chonmon.v1."; // localStorage prefix + version
+  const KEY = "chonmon.v2."; // localStorage prefix; v2 drops carts saved by the per-person version
   const $ = id => document.getElementById(id);
 
   // ---- storage (may be blocked: private mode, cleared data) ----
