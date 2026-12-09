@@ -11,7 +11,9 @@ const HEADER = ["Ngày", "Tên", "Món", "Tổng (đ)", "Cập nhật", "Dữ li
 
 function doGet(e) {
   try {
-    const day = (e && e.parameter && e.parameter.day) || today_();
+    const p = (e && e.parameter) || {};
+    if (p.debug) return json_({ ok: true, debug: debug_() });
+    const day = p.day || today_();
     return json_({ ok: true, day: day, orders: readDay_(day) });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
@@ -41,8 +43,10 @@ function doPost(e) {
       const text = items.map(function (l) { return l.qty + "× " + l.name + (l.choice ? " (" + l.choice + ")" : ""); }).join(", ");
       const now = Utilities.formatDate(new Date(), TZ, "HH:mm:ss");
       const row = [day, name, text, total, now, JSON.stringify(items)];
-      if (found > 0) sh.getRange(found, 1, 1, row.length).setValues([row]);
-      else sh.appendRow(row);
+      const at = found > 0 ? found : sh.getLastRow() + 1;
+      const range = sh.getRange(at, 1, 1, row.length);
+      range.setNumberFormats([["@", "@", "@", "0", "@", "@"]]); // text cells: the sheet must not turn the day into a date
+      range.setValues([row]);
     }
     SpreadsheetApp.flush();
     return json_({ ok: true, day: day, orders: readDay_(day) });
@@ -91,8 +95,23 @@ function sheet_() {
   return sh;
 }
 
+// The day cell may come back as text or, if the sheet converted it, as a Date: read both the same way.
 function dayOf_(v) {
-  return v instanceof Date ? Utilities.formatDate(v, TZ, "yyyy-MM-dd") : String(v);
+  if (v instanceof Date) return Utilities.formatDate(v, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "yyyy-MM-dd");
+  return String(v).replace(/^'/, "").trim();
+}
+
+// ?debug=1 shows how the first rows are stored, to find why a row is not matched.
+function debug_() {
+  const sh = sheet_();
+  const rows = sh.getRange(1, 1, Math.min(sh.getLastRow(), 6) || 1, 6).getValues();
+  return {
+    sheetTz: SpreadsheetApp.getActive().getSpreadsheetTimeZone(),
+    today: today_(),
+    rows: rows.map(function (r) {
+      return r.map(function (v) { return (v instanceof Date ? "Date:" + v.toISOString() : typeof v + ":" + String(v).slice(0, 40)); });
+    })
+  };
 }
 
 function today_() {
