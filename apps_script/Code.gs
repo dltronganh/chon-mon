@@ -77,7 +77,7 @@ function readDay_(day) {
     if (dayOf_(r[0]) !== day) continue;
     let items = [];
     try { items = JSON.parse(r[5]); } catch (err) { items = []; }
-    out.push({ name: String(r[1]), items: items, total: Number(r[3]) || 0, updated: String(r[4]) });
+    out.push({ name: String(r[1]), items: items, total: Number(r[3]) || 0, updated: r[4] instanceof Date ? Utilities.formatDate(r[4], SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "HH:mm:ss") : String(r[4]) });
   }
   return out;
 }
