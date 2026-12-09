@@ -147,116 +147,114 @@
     });
   }
 
-  // ---- shared orders (Google Apps Script web app) ----
-  let orders = [];   // [{name, items:[{name,choice,price,qty}], total, updated}]
-  let lastSync = null, syncing = false;
+  // ---- shared order (Google Apps Script web app): one list for the whole table ----
+  // Lines are {name, choice, price, qty}. The page only ever sends quantity changes, so two phones
+  // adding at the same time both count.
+  let lines = [];
+  let lastSync = null, pending = 0;
+  let queue = Promise.resolve();
   const online = () => !!CFG.sheetUrl;
+  const same = (a, b) => a.name === b.name && (a.choice || "") === (b.choice || "");
+
+  function post(changes) {
+    // text/plain keeps this a "simple" cross-origin request (no CORS preflight).
+    return fetch(CFG.sheetUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ add: changes })
+    }).then(r => r.json()).then(j => { if (!j.ok) throw new Error(j.error || "lỗi"); return j; });
+  }
+
+  // Changes are sent one after another; the shown list is updated at once and corrected by the reply.
+  function change(changes) {
+    changes.forEach(c => {
+      const l = lines.find(x => same(x, c));
+      if (l) l.qty += c.qty; else if (c.qty > 0) lines.push(Object.assign({}, c));
+    });
+    lines = lines.filter(l => l.qty > 0);
+    renderAll();
+    pending++;
+    queue = queue.then(() => post(changes)).then(j => {
+      pending--;
+      if (!pending) { lines = j.lines || []; lastSync = new Date(); renderAll(); }
+    }).catch(e => {
+      pending--;
+      toast("Không lưu được (" + e.message + "). Đang tải lại đơn chung.");
+      pull();
+    });
+    return queue;
+  }
 
   async function pull() {
-    if (!online() || syncing) return;
-    syncing = true;
+    if (!online() || pending) return;
     try {
       const r = await fetch(CFG.sheetUrl + "?t=" + Date.now());
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "lỗi");
-      orders = j.orders || [];
+      if (pending) return; // a newer change is on its way
+      lines = j.lines || [];
       lastSync = new Date();
       renderAll();
     } catch (e) {
       $("sync-note").textContent = "Không tải được đơn chung (" + e.message + "). Thử bấm Tải lại.";
-    } finally { syncing = false; }
-  }
-
-  async function send() {
-    const name = $("name").value.trim();
-    if (!name) { toast("Gõ tên trước khi gửi nhé"); $("name").focus(); return; }
-    store.set("name", name);
-    if (!online()) { copy(myText(name)); toast("Chưa nối bảng chung: đã chép đơn, dán vào nhóm chat nhé"); return; }
-    const btn = $("send");
-    btn.disabled = true;
-    btn.textContent = "Đang gửi…";
-    try {
-      // text/plain keeps this a "simple" cross-origin request (no CORS preflight).
-      const r = await fetch(CFG.sheetUrl, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ name, items: cart })
-      });
-      const j = await r.json();
-      if (!j.ok) throw new Error(j.error || "lỗi");
-      orders = j.orders || orders;
-      lastSync = new Date();
-      toast(cart.length ? "Đã gửi đơn của " + name : "Đã xoá đơn của " + name);
-      renderAll();
-    } catch (e) {
-      toast("Gửi không được (" + e.message + "). Thử lại hoặc chép đơn.");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Gửi đơn";
     }
   }
 
-  // After the first pull, restore my own sent order if this phone has an empty cart.
-  let restored = false;
-  function restoreMine() {
-    if (restored || !orders.length) return;
-    restored = true;
-    const me = fold($("name").value.trim());
-    const mine = me && orders.find(o => fold(o.name) === me);
-    if (mine && !cart.length) { cart = mine.items.map(l => Object.assign({}, l)); saveCart(); }
-  }
-
-  function dishTotals() {
-    const m = new Map();
-    orders.forEach(o => o.items.forEach(l => {
-      const k = lineLabel(l);
-      const cur = m.get(k) || { label: k, qty: 0, sum: 0, who: [] };
-      cur.qty += l.qty; cur.sum += l.qty * l.price; cur.who.push(o.name + (l.qty > 1 ? " ×" + l.qty : ""));
-      m.set(k, cur);
-    }));
-    return [...m.values()].sort((a, b) => a.label.localeCompare(b.label, "vi"));
+  function send() {
+    if (!cart.length) { toast("Chưa chọn món nào"); return; }
+    if (!online()) { copy(cartText()); return; }
+    const n = count(cart);
+    change(cart.map(l => Object.assign({}, l)));
+    cart = [];
+    saveCart();
+    $("cart").hidden = true;
+    $("cart-toggle").setAttribute("aria-expanded", "false");
+    toast("Đã thêm " + n + " món vào đơn chung");
   }
 
   function renderAll() {
-    restoreMine();
     const note = $("sync-note");
-    if (!online()) note.textContent = "Chưa nối bảng chung (Google Sheet). Mỗi người chép đơn của mình dán vào nhóm chat.";
-    else note.textContent = orders.length
-      ? orders.length + " người đã gửi · cập nhật " + (lastSync ? lastSync.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "")
-      : "Hôm nay chưa ai gửi đơn.";
+    if (!online()) note.textContent = "Chưa nối bảng chung (Google Sheet). Chép đơn rồi dán vào nhóm chat.";
+    else if (pending) note.textContent = "Đang lưu…";
+    else note.textContent = lines.length
+      ? count(lines) + " món · cập nhật " + (lastSync ? lastSync.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "")
+      : "Hôm nay chưa có món nào.";
     const badge = $("all-count");
-    badge.hidden = !orders.length;
-    badge.textContent = orders.length;
+    badge.hidden = !lines.length;
+    badge.textContent = count(lines);
 
-    const dl = $("by-dish");
-    dl.innerHTML = "";
-    dishTotals().forEach(t => {
+    const ul = $("by-dish");
+    ul.innerHTML = "";
+    lines.slice().sort((a, b) => lineLabel(a).localeCompare(lineLabel(b), "vi")).forEach(l => {
       const li = document.createElement("li");
       li.innerHTML = '<span class="l-name"><b></b> <span class="ppl"></span></span><span class="l-sum"></span>';
-      li.querySelector("b").textContent = t.qty + "× " + t.label;
-      li.querySelector(".ppl").textContent = t.who.join(", ");
-      li.lastChild.textContent = money(t.sum);
-      dl.appendChild(li);
+      li.querySelector("b").textContent = lineLabel(l);
+      li.querySelector(".ppl").textContent = money(l.price) + " / món";
+      li.querySelector(".l-sum").textContent = money(l.price * l.qty);
+      const ctl = document.createElement("span");
+      ctl.className = "qty";
+      const n = document.createElement("span");
+      n.className = "n";
+      n.textContent = l.qty;
+      const one = d => ({ name: l.name, choice: l.choice || "", price: l.price, qty: d });
+      const minus = button("−", "Bớt " + lineLabel(l), () => {
+        if (l.qty === 1 && !confirm("Bỏ " + lineLabel(l) + " khỏi đơn chung?")) return;
+        change([one(-1)]);
+      });
+      const plus = button("+", "Thêm " + lineLabel(l), () => change([one(1)]));
+      plus.classList.add("plus");
+      ctl.append(minus, n, plus);
+      li.appendChild(ctl);
+      ul.appendChild(li);
     });
-    const pl = $("by-person");
-    pl.innerHTML = "";
-    orders.forEach(o => {
-      const li = document.createElement("li");
-      li.innerHTML = '<span class="l-name"><b></b> <span class="ppl"></span></span><span class="l-sum"></span>';
-      li.querySelector("b").textContent = o.name;
-      li.querySelector(".ppl").textContent = o.items.map(l => l.qty + "× " + lineLabel(l)).join(", ");
-      li.lastChild.textContent = money(o.total);
-      pl.appendChild(li);
-    });
-    $("grand").textContent = money(orders.reduce((s, o) => s + o.total, 0));
+    $("grand").textContent = money(total(lines));
   }
 
   // ---- copy texts ----
-  const myText = name => "Đơn của " + name + ":\n" + cart.map(l => "- " + l.qty + "× " + lineLabel(l) + ": " + money(l.price * l.qty)).join("\n") +
-    "\nTổng: " + money(total(cart)) + " (" + MENU.note + ")";
-  const shopText = () => "Đơn gọi " + MENU.shop + ":\n" + dishTotals().map(t => "- " + t.qty + "× " + t.label).join("\n") +
-    "\nTổng: " + money(orders.reduce((s, o) => s + o.total, 0)) + " (" + MENU.note + ")";
-  const splitText = () => "Chia tiền:\n" + orders.map(o => "- " + o.name + ": " + money(o.total)).join("\n");
+  const listText = list => list.map(l => "- " + l.qty + "× " + lineLabel(l)).join("\n") +
+    "\nTổng: " + money(total(list)) + " (" + MENU.note + ")";
+  const cartText = () => "Thêm món:\n" + listText(cart);
+  const shopText = () => "Đơn gọi " + MENU.shop + ":\n" + listText(lines.slice().sort((a, b) => lineLabel(a).localeCompare(lineLabel(b), "vi")));
 
   async function copy(text) {
     try { await navigator.clipboard.writeText(text); toast("Đã chép, dán vào nhóm chat nhé"); }
@@ -284,17 +282,14 @@
   // ---- wire up ----
   $("shop").textContent = MENU.shop;
   $("vat").textContent = "(" + MENU.note + ")";
-  $("name").value = store.get("name", "");
-  $("name").addEventListener("change", () => store.set("name", $("name").value.trim()));
   $("search").addEventListener("input", renderMenu);
   $("tab-pick").onclick = () => showTab(false);
   $("tab-all").onclick = () => showTab(true);
+  $("add-more").onclick = () => showTab(false);
   $("send").onclick = send;
   $("refresh").onclick = pull;
-  $("copy-shop").onclick = () => orders.length ? copy(shopText()) : toast("Chưa có đơn nào");
-  $("copy-split").onclick = () => orders.length ? copy(splitText()) : toast("Chưa có đơn nào");
-  $("copy-mine").onclick = () => cart.length ? copy(myText($("name").value.trim() || "tôi")) : toast("Chưa chọn món nào");
-  $("clear").onclick = () => { if (cart.length && confirm("Xoá hết món đã chọn trên máy này?")) { cart = []; saveCart(); } };
+  $("copy-shop").onclick = () => lines.length ? copy(shopText()) : toast("Chưa có món nào");
+  $("clear").onclick = () => { if (cart.length && confirm("Bỏ hết món đang chọn?")) { cart = []; saveCart(); } };
   $("cart-toggle").onclick = () => {
     const open = $("cart").hidden;
     $("cart").hidden = !open;

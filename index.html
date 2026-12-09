@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f4d2b">
 <title>Chọn món nhanh</title>
-<link rel="stylesheet" href="css/style.css?v=4">
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -13,10 +13,6 @@
     <h1>Chọn món nhanh</h1>
     <span id="shop" class="shop"></span>
   </div>
-  <label class="who">
-    <span>Tên bạn</span>
-    <input id="name" type="text" maxlength="40" autocomplete="nickname" placeholder="Gõ tên để gửi đơn">
-  </label>
   <nav class="tabs" role="tablist">
     <button id="tab-pick" role="tab" aria-selected="true" aria-controls="view-pick">Chọn món</button>
     <button id="tab-all" role="tab" aria-selected="false" aria-controls="view-all">Đơn chung <span id="all-count" class="badge" hidden></span></button>
@@ -35,14 +31,11 @@
   <section id="view-all" role="tabpanel" aria-labelledby="tab-all" hidden>
     <p id="sync-note" class="note"></p>
     <div class="row-actions">
+      <button id="add-more" class="ghost">+ Thêm món</button>
       <button id="refresh" class="ghost">Tải lại</button>
       <button id="copy-shop" class="ghost">Chép đơn gọi quán</button>
-      <button id="copy-split" class="ghost">Chép chia tiền</button>
     </div>
-    <h2>Theo món <small>(đọc cho quán)</small></h2>
-    <ul id="by-dish" class="list"></ul>
-    <h2>Theo người <small>(chia tiền)</small></h2>
-    <ul id="by-person" class="list"></ul>
+    <ul id="by-dish" class="list shared"></ul>
     <p class="total-line">Tổng cả team: <strong id="grand">0đ</strong> <small id="vat"></small></p>
   </section>
 </main>
@@ -51,20 +44,19 @@
   <button id="cart-toggle" class="cart-sum" aria-expanded="false" aria-controls="cart">
     <span id="cart-count">0 món</span> · <strong id="cart-total">0đ</strong>
   </button>
-  <button id="send" class="primary">Gửi đơn</button>
+  <button id="send" class="primary">Thêm vào đơn chung</button>
   <div id="cart" class="cart" hidden>
     <ul id="cart-list" class="list"></ul>
     <div class="row-actions">
-      <button id="copy-mine" class="ghost">Chép đơn của tôi</button>
-      <button id="clear" class="ghost danger">Xoá hết</button>
+      <button id="clear" class="ghost danger">Bỏ hết món đang chọn</button>
     </div>
   </div>
 </footer>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="data/menu.js?v=4"></script>
-<script src="js/config.js?v=4"></script>
-<script src="js/app.js?v=4"></script>
+<script src="data/menu.js?v=6"></script>
+<script src="js/config.js?v=6"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>
